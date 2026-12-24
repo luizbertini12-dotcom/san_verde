@@ -148,7 +148,8 @@ function createAgent(kind, index) {
     yaw: 0,
     speed: 0,
     intro: null,
-    baseHeight: AGENT_KIND_CONFIG[kind].baseHeight
+    baseHeight: AGENT_KIND_CONFIG[kind].baseHeight,
+    gaitPhase: Math.random() * Math.PI * 2
   };
 }
 
@@ -189,39 +190,111 @@ function createVehicleVisual(index) {
 
 function createPedestrianVisual(index) {
   const group = new THREE.Group();
-  const body = new THREE.Mesh(
-    SHARED_GEOMETRIES.pedestrianBody,
-    getCachedMaterial(`pedestrian-body:${index % PEDESTRIAN_COLORS.length}`, () =>
-      new THREE.MeshStandardMaterial({
-        color: PEDESTRIAN_COLORS[index % PEDESTRIAN_COLORS.length],
-        roughness: 0.92,
-        metalness: 0.02
-      })
-    )
+  const paletteIndex = index % PEDESTRIAN_COLORS.length;
+  const shirt = getCachedMaterial(`pedestrian-shirt:${paletteIndex}`, () =>
+    new THREE.MeshStandardMaterial({ color: PEDESTRIAN_COLORS[paletteIndex], roughness: 0.86 })
   );
-  body.position.y = 0.58;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  group.add(body);
+  const trousers = getCachedMaterial(`pedestrian-trousers:${paletteIndex}`, () =>
+    new THREE.MeshStandardMaterial({
+      color: ['#26364a', '#39434d', '#554b45', '#343044', '#4b5145', '#4c3d3a'][paletteIndex],
+      roughness: 0.94
+    })
+  );
+  const skin = getCachedMaterial('pedestrian-skin', () =>
+    new THREE.MeshStandardMaterial({ color: '#c98f6b', roughness: 0.92 })
+  );
+  const hair = getCachedMaterial('pedestrian-hair', () =>
+    new THREE.MeshStandardMaterial({ color: '#302820', roughness: 0.98 })
+  );
+  const shoe = getCachedMaterial('pedestrian-shoes', () =>
+    new THREE.MeshStandardMaterial({ color: '#20242a', roughness: 0.88 })
+  );
 
-  const head = new THREE.Mesh(
-    SHARED_GEOMETRIES.pedestrianHead,
-    getCachedMaterial('pedestrian-head', () =>
-      new THREE.MeshStandardMaterial({
-        color: '#f0c39b',
-        roughness: 0.9,
-        metalness: 0.01
-      })
-    )
-  );
-  head.position.y = 1.16;
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.205, 0.48, 3, 7), shirt);
+  torso.position.y = 1.02;
+  torso.castShadow = true;
+  torso.receiveShadow = true;
+  group.add(torso);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.13, 8), skin);
+  neck.position.y = 1.36;
+  group.add(neck);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 12, 10), skin);
+  head.position.y = 1.53;
+  head.scale.set(0.92, 1.08, 0.95);
   head.castShadow = true;
-  head.receiveShadow = true;
   group.add(head);
 
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.158, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), hair);
+  hairCap.position.set(0, 1.57, -0.018);
+  hairCap.castShadow = true;
+  group.add(hairCap);
+
+  const makeLimb = (length, radius, material) => {
+    const pivot = new THREE.Group();
+    const limb = new THREE.Mesh(new THREE.CapsuleGeometry(radius, Math.max(0.08, length - radius * 2), 2, 6), material);
+    limb.position.y = -length * 0.5;
+    limb.castShadow = true;
+    limb.receiveShadow = true;
+    pivot.add(limb);
+    return pivot;
+  };
+
+  const leftArm = makeLimb(0.48, 0.075, shirt);
+  leftArm.position.set(-0.255, 1.25, 0);
+  group.add(leftArm);
+  const rightArm = makeLimb(0.48, 0.075, shirt);
+  rightArm.position.set(0.255, 1.25, 0);
+  group.add(rightArm);
+
+  const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.073, 8, 6), skin);
+  leftHand.position.y = -0.49;
+  leftArm.add(leftHand);
+  const rightHand = leftHand.clone();
+  rightHand.position.y = -0.49;
+  rightArm.add(rightHand);
+
+  const leftLeg = makeLimb(0.62, 0.095, trousers);
+  leftLeg.position.set(-0.115, 0.76, 0);
+  group.add(leftLeg);
+  const rightLeg = makeLimb(0.62, 0.095, trousers);
+  rightLeg.position.set(0.115, 0.76, 0);
+  group.add(rightLeg);
+
+  const makeFoot = (parent) => {
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.09, 0.25), shoe);
+    foot.position.set(0, -0.63, 0.055);
+    foot.castShadow = true;
+    parent.add(foot);
+  };
+  makeFoot(leftLeg);
+  makeFoot(rightLeg);
+
+  group.userData.limbs = { leftArm, rightArm, leftLeg, rightLeg };
+  group.traverse((object) => {
+    if (object.isMesh) {
+      object.castShadow = true;
+      object.receiveShadow = true;
+    }
+  });
   return group;
 }
 
+function animatePedestrian(agent) {
+  const limbs = agent.mesh.userData?.limbs;
+  if (!limbs) return;
+  const moving = agent.speed > 0.05 && !agent.intro;
+  const phase = agent.routeDistance * 4.8 + agent.gaitPhase;
+  const stride = moving ? Math.sin(phase) * 0.48 : 0;
+  const armSwing = moving ? Math.sin(phase + Math.PI) * 0.28 : 0;
+  limbs.leftLeg.rotation.x = stride;
+  limbs.rightLeg.rotation.x = -stride;
+  limbs.leftArm.rotation.x = armSwing;
+  limbs.rightArm.rotation.x = -armSwing;
+  limbs.leftArm.rotation.z = moving ? 0.035 : 0;
+  limbs.rightArm.rotation.z = moving ? -0.035 : 0;
+}
 function updateAgent(agent, navigation, focusPosition, deltaSeconds, config) {
   if (!agent.route) {
     return assignAgentRoute(agent, navigation, focusPosition, config);
@@ -274,8 +347,9 @@ function updateAgent(agent, navigation, focusPosition, deltaSeconds, config) {
   agent.mesh.quaternion.copy(TARGET_QUATERNION);
 
   if (agent.kind === 'pedestrian') {
-    const bob = Math.sin(agent.routeDistance * 7.5) * 0.03;
-    agent.mesh.position.y += bob;
+    const movingBob = Math.abs(Math.sin(agent.routeDistance * 4.8 + agent.gaitPhase)) * 0.025;
+    agent.mesh.position.y += movingBob;
+    animatePedestrian(agent);
   }
 
   return false;
