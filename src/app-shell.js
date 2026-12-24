@@ -33,7 +33,7 @@ const DEFAULT_WEAPON_INVENTORY_IDS = ['unarmed', ...BUILT_IN_WEAPONS.map((weapon
 
 export const MODEL_CONFIG = {
   defaultCarId: 'mustang',
-  defaultStageId: 'test_course',
+  defaultStageId: 'san_verde',
   defaultDrivingStyle: 'hero',
   defaultCarUrl: resolveModelUrl('/models/mustang.glb'),
   defaultTireUrl: resolveModelUrl('/models/tire_s.glb'),
@@ -297,6 +297,10 @@ export const MODEL_CONFIG = {
       pedestrian: [1.15, 1.85]
     },
     stageOverrides: {
+      san_verde: {
+        vehicleCount: 10,
+        pedestrianCount: 18
+      },
       city: {
         vehicleCount: 9,
         pedestrianCount: 16
